@@ -54,6 +54,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const models = useOnboardingModels(store.languages);
   const currentModel = useModelStore((s) => s.currentModel);
   const selectModel = useModelStore((s) => s.selectModel);
+  const localModel = useModelStore(
+    (s) =>
+      s.models.find((m) => m.is_downloaded && m.id === currentModel) ??
+      s.models.find((m) => m.is_downloaded),
+  );
 
   // Once models load: start from an on-disk model if there is one, or flag a
   // download interrupted by a quit. Reads the store since reset() runs first.
@@ -83,12 +88,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const downloaded = models.offered.find((m) => m.id === store.downloadId);
   const downloadedInfo = downloaded && models.infoFor(downloaded);
   useEffect(() => {
-    if (preview || !downloadedInfo?.is_downloaded) return;
-    if (currentModel !== downloadedInfo.id) selectModel(downloadedInfo.id);
+    if (preview) return;
+    const id = downloadedInfo?.is_downloaded
+      ? downloadedInfo.id
+      : store.downloadId
+        ? undefined
+        : localModel?.id;
+    if (id && currentModel !== id) selectModel(id);
   }, [
     preview,
     downloadedInfo?.id,
     downloadedInfo?.is_downloaded,
+    store.downloadId,
+    localModel?.id,
     currentModel,
     selectModel,
   ]);
@@ -125,8 +137,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   if (!permissions.checked) return null;
 
+  const skipModel = !preview && !!localModel && store.step !== "model";
   const steps = STEP_ORDER.filter(
-    (s) => s !== "permissions" || permissions.needed || store.welcomeBack,
+    (s) =>
+      (s !== "permissions" || permissions.needed || store.welcomeBack) &&
+      (s !== "model" || !skipModel),
   );
   const step = steps.includes(store.step) ? store.step : steps[0];
   const progress = { index: steps.indexOf(step), count: steps.length };
@@ -174,7 +189,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const downloadNow = preview
     ? ({ state: "ready" } as const)
     : models.downloadState(downloaded);
-  const modelReady = downloadNow.state === "ready";
+  const modelReady =
+    downloadNow.state === "ready" || (!store.downloadId && !!localModel);
 
   const saveLanguages = () => {
     if (preview) return;
