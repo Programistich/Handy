@@ -1057,6 +1057,37 @@ impl ModelManager {
             },
         );
 
+        available_models.insert(
+            "tinyasr-en-ru-uk".to_string(),
+            ModelInfo {
+                id: "tinyasr-en-ru-uk".to_string(),
+                name: "tinyasr EN/RU/UK".to_string(),
+                description: "Small Zipformer2 model from Telegram's on-device dictation."
+                    .to_string(),
+                filename: "tinyasr-en-ru-uk.tzf.gz".to_string(),
+                source: ModelSource::Url {
+                    url: "https://raw.githubusercontent.com/dkaraush/tinyasr/25cfa0b2a486b4f72b5fd59fdd8c86367a8870b6/models/en-ru-uk.tzf.gz".to_string(),
+                    sha256: Some(
+                        "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
+                            .to_string(),
+                    ),
+                },
+                size_mb: 32,
+                is_downloaded: false,
+                is_downloading: false,
+                partial_size: 0,
+                accuracy_score: 0.80,
+                speed_score: 0.90,
+                supports_translation: false,
+                is_recommended: false,
+                supported_languages: vec!["en".into(), "ru".into(), "uk".into()],
+                supports_language_selection: true,
+                is_custom: false,
+                supports_streaming: false,
+                supports_language_detection: false,
+            },
+        );
+
         // Seed the bundled offline catalog before the on-disk scans, so a model
         // already in the HF cache dedups onto its richer catalog entry (the scans
         // only insert ids not already present) instead of showing as a bare cache
@@ -2364,6 +2395,12 @@ impl ModelManager {
             "Successfully downloaded model {} to {:?}",
             model_id, model_path
         );
+
+        if self.missing_detector_for(&model_info).is_some() {
+            if let Err(e) = self.download_language_detector().await {
+                warn!("Language detector download for {} failed: {}", model_id, e);
+            }
+        }
 
         Ok(())
     }

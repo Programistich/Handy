@@ -23,6 +23,11 @@ use transcribe_cpp::{
 /// native output (e.g. a `GGML_ASSERT` message right before an abort).
 pub(super) const LOG_LINE_PREFIX: &str = "\u{1}";
 
+enum Engine {
+    Cpp(Session),
+    Tiny(Box<super::tiny::Engine>),
+}
+
 /// A request as handed from the stdin reader to the main loop.
 struct Incoming {
     request: Request,
@@ -79,7 +84,7 @@ pub fn run() -> i32 {
     );
 
     let mut output = protocol_out;
-    let mut session: Option<(Session, LoadedInfo)> = None;
+    let mut session: Option<(Engine, LoadedInfo)> = None;
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
@@ -103,7 +108,12 @@ pub fn run() -> i32 {
             } => {
                 // Free any previous model first to avoid holding two at once.
                 session = None;
-                match load(&path, backend, device) {
+                let loaded = if super::tiny::is_model(&path) {
+                    super::tiny::load(&path).map(|(e, info)| (Engine::Tiny(Box::new(e)), info))
+                } else {
+                    load(&path, backend, device).map(|(s, info)| (Engine::Cpp(s), info))
+                };
+                match loaded {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
@@ -113,7 +123,8 @@ pub fn run() -> i32 {
                 }
             }
             Request::Run { options } => match session.as_mut() {
-                Some((session, info)) => {
+                Some((Engine::Tiny(engine), _)) => Response::Transcript(engine.run(&pcm, &options)),
+                Some((Engine::Cpp(session), info)) => {
                     if inject_fault("run", info.on_gpu) {
                         injected_backend_error()
                     } else {
@@ -126,7 +137,10 @@ pub fn run() -> i32 {
                 None => not_loaded(),
             },
             Request::StreamBegin { run, stream } => match session.as_mut() {
-                Some((session, info)) => match session.stream(&run, &stream) {
+                Some((Engine::Tiny(_), _)) => {
+                    Response::Error("tinyasr models don't stream".to_string())
+                }
+                Some((Engine::Cpp(session), info)) => match session.stream(&run, &stream) {
                     Ok(stream) => {
                         if write_message(&mut output, &Response::Ok, None).is_err() {
                             return 1;
